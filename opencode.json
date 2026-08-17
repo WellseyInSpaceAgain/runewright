@@ -1,0 +1,52 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "enabled_providers": ["local"],
+  "model": "local/gemma-4-e4b-it-q4",
+  "provider": {
+    "local": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Local llama.cpp",
+      "options": {
+        "baseURL": "http://127.0.0.1:8080/v1",
+        "apiKey": "local"
+      },
+      "models": {
+        "granite-4-h-tiny": {
+          "name": "Granite 4 H-Tiny"
+        },
+        "gemma-4-e2b-it-q4": {
+          "name": "Gemma 4 E2B IT Q4"
+        },
+        "gemma-4-e4b-it-q4": {
+          "name": "Gemma 4 E4B IT Q4"
+        }
+      }
+    }
+  },
+  "agent": {
+    "granite-tiny": {
+      "description": "Granite 4 H-Tiny RS-SDK runner",
+      "mode": "primary",
+      "model": "local/granite-4-h-tiny"
+    }
+  },
+  "mcp": {
+    "rs-sdk": {
+      "type": "local",
+      "command": ["bun", "run", "mcp/server.ts"],
+      "cwd": "../rs-sdk",
+      "enabled": true
+    },
+    "runewright": {
+      "type": "local",
+      "command": ["bun", "run", "src/mcp/server.ts"],
+      "enabled": true
+    }
+  },
+  "references": {
+    "rs-sdk": {
+      "path": "../rs-sdk",
+      "description": "Third-party RS-SDK source code, API documentation and RuneScape automation implementation"
+    }
+  }
+}

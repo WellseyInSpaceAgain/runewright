@@ -25,17 +25,35 @@ const STOP_WORDS = new Set([
   "level", "low", "of", "on", "the", "to", "use", "using", "what", "with",
 ]);
 
+const INTENTS = {
+  movement: [
+    "walk", "move", "navigate", "navigation", "coordinate", "destination", "path", "pathfind",
+  ],
+  woodcutting: ["woodcut", "woodcutting", "chop", "tree", "logs"],
+  fishing: ["fish", "fishing", "net", "bait", "harpoon", "fishing spot"],
+  mining: ["mine", "mining", "rock", "ore"],
+  banking: ["bank", "deposit", "withdraw"],
+  combat: ["attack", "fight", "combat", "npc"],
+  inventory: ["inventory", "item", "use item", "use on", "drop", "equip"],
+  interaction: ["interact", "npc", "object", "location", "loc", "spot"],
+} as const;
+
+type Intent = (typeof INTENTS)[keyof typeof INTENTS];
+
 function defaultRepoRoot(): string {
   const moduleDirectory = dirname(fileURLToPath(import.meta.url));
   return resolve(moduleDirectory, "../../rs-sdk");
 }
 
-function words(value: string): string[] {
+function rawWords(value: string): string[] {
   return value
     .replace(/([a-z])([A-Z])/g, "$1 $2")
     .toLowerCase()
-    .match(/[a-z0-9]+/g)
-    ?.filter((word) => !STOP_WORDS.has(word)) ?? [];
+    .match(/[a-z0-9]+/g) ?? [];
+}
+
+function words(value: string): string[] {
+  return rawWords(value).filter((word) => !STOP_WORDS.has(word));
 }
 
 function stem(word: string): string {
@@ -45,11 +63,33 @@ function stem(word: string): string {
   return word;
 }
 
-function movementIntent(tokens: string[]): boolean {
-  return tokens.some((token) =>
-    ["coordinate", "destination", "move", "navigation", "navigate", "path", "pathfind", "walk"].some(
-      (term) => stem(token).startsWith(term),
-    ),
+function tokensMatch(left: string, right: string): boolean {
+  return left === right || (
+    left.length >= 4
+    && right.length >= 4
+    && (left.startsWith(right) || right.startsWith(left))
+  );
+}
+
+function activeIntents(query: string): Intent[] {
+  const queryWords = rawWords(query);
+  const queryTokens = queryWords.filter((word) => !STOP_WORDS.has(word)).map(stem);
+
+  return Object.values(INTENTS).filter((aliases) =>
+    aliases.some((alias) => {
+      const aliasWords = rawWords(alias);
+      const candidates = aliasWords.length > 1 ? queryWords.map(stem) : queryTokens;
+      return aliasWords
+        .map(stem)
+        .every((aliasToken) => candidates.some((queryToken) => tokensMatch(queryToken, aliasToken)));
+    }),
+  );
+}
+
+function matchesIntent(fieldTokens: string[], intent: Intent): boolean {
+  const intentTokens = intent.flatMap((alias) => rawWords(alias).map(stem));
+  return fieldTokens.some((fieldToken) =>
+    intentTokens.some((intentToken) => tokensMatch(fieldToken, intentToken)),
   );
 }
 
@@ -91,12 +131,15 @@ function rank(
   entry: Omit<SdkSearchResult, "score">,
   query: string,
   queryTokens: string[],
+  queryIntents: Intent[],
 ): number {
   const normalizedQuery = query.trim().toLowerCase();
   const qualifiedName = `${entry.owner}.${entry.method}`.toLowerCase();
   const method = entry.method.toLowerCase();
   const methodTokens = words(entry.method).map(stem);
-  const detailTokens = new Set(words(`${entry.description} ${entry.section}`).map(stem));
+  const sectionTokens = words(entry.section).map(stem);
+  const descriptionTokens = words(entry.description).map(stem);
+  const detailTokens = new Set([...sectionTokens, ...descriptionTokens]);
   let score = 0;
 
   if (normalizedQuery === qualifiedName) score += 160;
@@ -115,9 +158,10 @@ function rank(
   if (/\bbot\b/i.test(query) && entry.owner === "bot") score += 20;
   if (/\bsdk\b/i.test(query) && entry.owner === "sdk") score += 20;
 
-  if (movementIntent(queryTokens)) {
-    if (/movement|pathfind/i.test(entry.section) || /walk|path/i.test(entry.method)) score += 60;
-    else if (/pathfind|walk/i.test(entry.description)) score += 10;
+  for (const intent of queryIntents) {
+    if (matchesIntent(methodTokens, intent)) score += 30;
+    if (matchesIntent(sectionTokens, intent)) score += 32;
+    if (matchesIntent(descriptionTokens, intent)) score += 8;
   }
 
   return score;
@@ -139,9 +183,10 @@ export async function searchSdk(
 
   const entries = parseApiDocument(await apiFile.text(), "sdk/API.md");
   const queryTokens = words(trimmedQuery);
+  const queryIntents = activeIntents(trimmedQuery);
 
   return entries
-    .map((entry) => ({ ...entry, score: rank(entry, trimmedQuery, queryTokens) }))
+    .map((entry) => ({ ...entry, score: rank(entry, trimmedQuery, queryTokens, queryIntents) }))
     .filter((entry) => entry.score > 0)
     .sort((left, right) => right.score - left.score || left.method.localeCompare(right.method))
     .slice(0, options.limit ?? DEFAULT_LIMIT);

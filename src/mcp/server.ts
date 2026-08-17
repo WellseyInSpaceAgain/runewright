@@ -2,6 +2,8 @@
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { z } from "zod";
+import { formatSdkSearchResults, searchSdk } from "../sdk-search";
 
 const server = new McpServer({
   name: "runewright",
@@ -18,6 +20,24 @@ server.registerTool(
       {
         type: "text",
         text: "Runewright MCP is running.",
+      },
+    ],
+  }),
+);
+
+server.registerTool(
+  "search_sdk",
+  {
+    description: "Search documented bot.* and sdk.* APIs in the sibling rs-sdk repository.",
+    inputSchema: {
+      query: z.string().min(1).describe("API name or a natural-language description of the capability needed"),
+    },
+  },
+  async ({ query }) => ({
+    content: [
+      {
+        type: "text",
+        text: formatSdkSearchResults(query, await searchSdk(query)),
       },
     ],
   }),

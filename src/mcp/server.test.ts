@@ -19,11 +19,34 @@ describe("Runewright MCP", () => {
 
     const tools = await client.listTools();
     expect(tools.tools.map((tool) => tool.name)).toContain("status");
+    expect(tools.tools.find((tool) => tool.name === "search_sdk")?.inputSchema).toMatchObject({
+      required: ["query"],
+    });
 
     const result = await client.callTool({ name: "status", arguments: {} });
     expect(result.content).toContainEqual({
       type: "text",
       text: "Runewright MCP is running.",
     });
+
+    const exact = await client.callTool({
+      name: "search_sdk",
+      arguments: { query: "walkTo" },
+    });
+    expect(exact.content).toContainEqual({
+      type: "text",
+      text: expect.stringMatching(/^bot\.walkTo\(x: number, z: number, tolerance:/),
+    });
+
+    const conceptual = await client.callTool({
+      name: "search_sdk",
+      arguments: { query: "how do I walk to a coordinate using the high-level API?" },
+    });
+    expect(conceptual.content).toContainEqual({
+      type: "text",
+      text: expect.stringContaining("bot.walkTo"),
+    });
+    expect(JSON.stringify(conceptual.content)).toContain("sdk.findPath");
+    expect(JSON.stringify(conceptual.content)).toContain("sdk.sendWalk");
   });
 });

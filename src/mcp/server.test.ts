@@ -40,7 +40,7 @@ describe("Runewright MCP", () => {
 
     const conceptual = await client.callTool({
       name: "search_sdk",
-      arguments: { query: "how do I walk to a coordinate using the high-level API?" },
+      arguments: { query: "how do I walk to a coordinate?" },
     });
     expect(conceptual.content).toContainEqual({
       type: "text",

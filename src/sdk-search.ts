@@ -26,16 +26,69 @@ const STOP_WORDS = new Set([
 ]);
 
 const INTENTS = {
-  movement: [
-    "walk", "move", "navigate", "navigation", "coordinate", "destination", "path", "pathfind",
-  ],
-  woodcutting: ["woodcut", "woodcutting", "chop", "tree", "logs"],
-  fishing: ["fish", "fishing", "net", "bait", "harpoon", "fishing spot"],
-  mining: ["mine", "mining", "rock", "ore"],
-  banking: ["bank", "deposit", "withdraw"],
-  combat: ["attack", "fight", "combat", "npc"],
-  inventory: ["inventory", "item", "use item", "use on", "drop", "equip"],
-  interaction: ["interact", "npc", "object", "location", "loc", "spot"],
+  movement: {
+    aliases: [
+      "walk", "move", "navigate", "navigation", "coordinate", "destination", "path", "pathfind",
+    ],
+    preferredOwner: "bot",
+    preferredMethods: ["walkTo"],
+  },
+  woodcutting: {
+    aliases: ["woodcut", "woodcutting", "chop", "tree", "logs"],
+    preferredOwner: "bot",
+    preferredMethods: ["chopTree"],
+  },
+  fishing: {
+    aliases: ["fish", "fishing", "net", "bait", "harpoon", "fishing spot"],
+    preferredOwner: "bot",
+  },
+  mining: {
+    aliases: ["mine", "mining", "rock", "ore"],
+    preferredOwner: "bot",
+  },
+  banking: {
+    aliases: ["bank", "deposit", "withdraw"],
+    preferredOwner: "bot",
+    preferredMethods: ["openBank"],
+  },
+  depositing: {
+    aliases: ["deposit", "bank my inventory"],
+    preferredOwner: "bot",
+    preferredMethods: ["depositItem"],
+    preferredMethodBoost: 70,
+  },
+  withdrawing: {
+    aliases: ["withdraw", "take from bank"],
+    preferredOwner: "bot",
+    preferredMethods: ["withdrawItem"],
+    preferredMethodBoost: 70,
+  },
+  combat: {
+    aliases: ["attack", "fight", "combat", "npc"],
+    preferredOwner: "bot",
+  },
+  inventory: {
+    aliases: ["item", "use item", "use on", "drop", "equip"],
+    preferredOwner: "bot",
+  },
+  interaction: {
+    aliases: ["interact", "object", "location", "loc", "spot"],
+    preferredOwner: "bot",
+  },
+  stateInspection: {
+    aliases: ["state", "position", "current", "skills", "inventory"],
+    preferredOwner: "sdk",
+    preferredMethods: ["getState"],
+  },
+  discovery: {
+    aliases: ["find", "nearby", "scan", "locate", "search"],
+    preferredOwner: "sdk",
+  },
+  pathInspection: {
+    aliases: ["path", "route", "reachable", "can i get", "can i reach", "check path"],
+    preferredOwner: "sdk",
+    preferredMethods: ["findPath", "sendFindPath"],
+  },
 } as const;
 
 type Intent = (typeof INTENTS)[keyof typeof INTENTS];
@@ -75,8 +128,8 @@ function activeIntents(query: string): Intent[] {
   const queryWords = rawWords(query);
   const queryTokens = queryWords.filter((word) => !STOP_WORDS.has(word)).map(stem);
 
-  return Object.values(INTENTS).filter((aliases) =>
-    aliases.some((alias) => {
+  return Object.values(INTENTS).filter((intent) =>
+    intent.aliases.some((alias) => {
       const aliasWords = rawWords(alias);
       const candidates = aliasWords.length > 1 ? queryWords.map(stem) : queryTokens;
       return aliasWords
@@ -87,7 +140,7 @@ function activeIntents(query: string): Intent[] {
 }
 
 function matchesIntent(fieldTokens: string[], intent: Intent): boolean {
-  const intentTokens = intent.flatMap((alias) => rawWords(alias).map(stem));
+  const intentTokens = intent.aliases.flatMap((alias) => rawWords(alias).map(stem));
   return fieldTokens.some((fieldToken) =>
     intentTokens.some((intentToken) => tokensMatch(fieldToken, intentToken)),
   );
@@ -148,20 +201,24 @@ function rank(
   if (normalizedQuery.includes(method)) score += 80;
 
   for (const token of queryTokens.map(stem)) {
-    if (methodTokens.includes(token)) score += 24;
+    if (methodTokens.includes(token)) score += 32;
     if (detailTokens.has(token)) score += 7;
     else if ([...detailTokens].some((candidate) => candidate.startsWith(token) || token.startsWith(candidate))) score += 3;
   }
 
-  if (/\bhigh[ -]?level\b/i.test(query) && entry.owner === "bot") score += 30;
-  if (/\blow[ -]?level\b/i.test(query) && entry.owner === "sdk") score += 30;
-  if (/\bbot\b/i.test(query) && entry.owner === "bot") score += 20;
-  if (/\bsdk\b/i.test(query) && entry.owner === "sdk") score += 20;
+  if (/\bhigh[ -]?level\b/i.test(query) && entry.owner === "bot") score += 75;
+  if (/\blow[ -]?level\b/i.test(query) && entry.owner === "sdk") score += 75;
+  if (/\bbot\b/i.test(query) && entry.owner === "bot") score += 45;
+  if (/\bsdk\b/i.test(query) && entry.owner === "sdk") score += 45;
 
   for (const intent of queryIntents) {
     if (matchesIntent(methodTokens, intent)) score += 30;
     if (matchesIntent(sectionTokens, intent)) score += 32;
     if (matchesIntent(descriptionTokens, intent)) score += 8;
+    if (entry.owner === intent.preferredOwner) score += 20;
+    if ("preferredMethods" in intent && intent.preferredMethods.some((name) => name === entry.method)) {
+      score += "preferredMethodBoost" in intent ? intent.preferredMethodBoost : 20;
+    }
   }
 
   return score;
